@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>NeurIPS 2026 · Paper Atlas</title>
+    <link rel="stylesheet" href="vendor/katex/katex.min.css" />
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
@@ -54,28 +55,13 @@
           ><button class="link push" onclick="resetAll()">Reset all</button>
         </div>
         <div id="filters">
-          <select id="track" aria-label="Track">
-            <option value="">All tracks</option>
-            <option>Main</option>
-            <option>Datasets</option>
-            <option>Position</option>
-            <option>Journal</option>
-            <option>Reproducibility</option>
-            <option>Workshop</option>
-          </select>
-          <select id="decision" aria-label="Recognition">
-            <option value="">All distinctions</option>
-            <option value="awards">Awards & runners-up</option>
-            <option value="oral">All orals</option>
-            <option>Best paper</option>
-            <option>Runner-up</option>
-            <option>Oral</option>
-            <option>Spotlight</option>
-            <option>Poster</option>
-            <option>Other</option>
-            <option>Unrated</option>
-          </select>
-          <select id="tag" aria-label="Filter by any topic"></select>
+          <select id="track" aria-label="Track"></select>
+          <select id="decision" aria-label="Recognition"></select>
+          <select
+            id="tag"
+            aria-label="Filter by any topic, including secondary tags"
+            title="Includes secondary topic tags"
+          ></select>
         </div>
         <hr />
         <div class="row desktop">
@@ -94,11 +80,23 @@
         </p>
       </aside>
       <section>
+        <details class="guide" open>
+          <summary>How to use the Atlas</summary>
+          <p>
+            Choose a year. On the <b>Topic</b> map, tile size shows paper count
+            and color shows research area. Select a topic to explore its papers
+            or switch to <b>List</b> to scan titles.
+            <span id="awardHint" hidden
+              >Find award winners under
+              <b>All distinctions → All paper awards</b>.</span
+            >
+          </p>
+        </details>
         <div class="toolbar">
           <span class="cap">Map by</span>
           <nav id="modes">
-            <button>Topic</button><button>Recognition</button
-            ><button>Workshops</button><button>Scores</button>
+            <button>Topic</button><button>Scores</button
+            ><button>Recognition</button><button>Workshops</button>
           </nav>
           <nav id="views" class="push">
             <button>▦ Map</button><button>☰ List</button>
@@ -122,7 +120,9 @@
       </button>
       <div id="bodytext"></div>
     </dialog>
+    <script src="data/awards.js"></script>
     <script src="data/index.js"></script>
+    <script src="vendor/katex/katex.min.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

@@ -3,29 +3,22 @@ let scale = 6,
   W = {},
   wc = {};
 const mean = (v) => v.reduce((a, b) => a + b, 0) / v.length;
-function value(p) {
-  return !p[9]
-    ? null
-    : scale === 4
-      ? p[9][3].length
-        ? mean(p[9][3])
-        : null
-      : p[9][1] === scale
-        ? mean(p[9][2])
-        : null;
+function ratings(p, selected) {
+  const review = p[9];
+  if (!review) return [];
+  if (selected === 4) return review[3];
+  return selected === review[1] ? review[2] : [];
 }
-function formatScore(p) {
-  return mode === 3
-    ? value(p).toFixed(2) + " / " + scale
-    : mean(p[9][2]).toFixed(2) + " / " + p[9][1];
+function value(p) {
+  const scores = ratings(p, scale);
+  return scores.length ? mean(scores) : null;
 }
 function scoreLabel(p) {
-  return p[9]
-    ? '<span style="float:right;color:var(--mint)">' +
-        (mode === 3 && scale === 4 ? "Significance " : "Review ") +
-        formatScore(p) +
-        "</span>"
-    : "";
+  if (!p[9]) return "";
+  const selected = mode === SCORES ? scale : p[9][1] || 4;
+  const label = selected === 4 ? "Significance" : "Review";
+  const score = mean(ratings(p, selected)).toFixed(2);
+  return `<span class="score">${label} ${score} / ${selected}</span>`;
 }
 function scoreDetails(p) {
   if (!p[9]) return "<p class=dim>No matched numeric reviewer ratings.</p>";
@@ -44,7 +37,7 @@ function scoreDetails(p) {
     "</p>";
   return (
     "<hr>" +
-    block("Overall recommendation", v, max) +
+    (v.length ? block("Overall recommendation", v, max) : "") +
     (s.length ? block("Significance", s, 4) : "") +
     link(
       "https://openreview.net/forum?id=" + encodeURIComponent(id),
@@ -70,7 +63,10 @@ function scorePanel() {
         "</small>"
       : "";
 
-  const choices = scales
+  const available = trackScales();
+  if (!available.length)
+    return '<div class="notice">No scores for this track. Choose another track to compare ratings.</div>';
+  const choices = available
     .map(
       (s) =>
         '<option value="' +
@@ -124,7 +120,7 @@ function sourceNotes() {
       "https://huggingface.co/datasets/papercopilot/paperlists/tree/main/nips",
       "Paper Copilot",
     ) +
-    ". Matched by forum ID in 2026 and unique normalized title within the year plus track verification in 2021–25. Topic scores average the paper means. Missing ratings are excluded. Review rubrics differ by year and track. The separate significance measure is available for some 2025–26 papers.</p><h2>Workshops</h2><p>Selected organizer lists, " +
+    ". Matched by forum ID in 2026 and by title and track in 2021–25. For renamed papers we also checked authors. Topic scores average the paper means. Missing ratings are excluded. Review rubrics differ by year and track. The separate significance measure is available for some 2025–26 papers.</p><h2>Workshops</h2><p>Selected organizer lists, " +
     link("https://proceedings.mlr.press/", "PMLR") +
     " and " +
     link(
@@ -190,6 +186,13 @@ function loadYear() {
   };
   document.head.append(script);
 }
+function paperAward(p) {
+  if (p[6]) return "";
+  if (year === 2026)
+    return ["Best paper", "Runner-up"].includes(p[5]) ? p[5] : "";
+  // Keep the round suffix. Two 2021 dataset rounds reused a paper hash.
+  return awards[year]?.papers[p[4].split("/").pop()] || "";
+}
 function activate(target) {
   document.querySelector("main").inert = false;
   year = target;
@@ -201,21 +204,21 @@ function activate(target) {
       (p) => p[6],
     ).map(([k, v]) => [k, v.length]),
   );
-  scales = [6, 10, 4].filter((s) =>
-    P.some((p) => p[9] && (s === 4 ? p[9][3].length : p[9][1] === s)),
-  );
-  scale = scales[0];
-  $("modes").children[3].hidden = !scale;
+  scales = [6, 10, 4].filter((s) => P.some((p) => ratings(p, s).length));
+  $("modes").children[SCORES].hidden = !scales.length;
   document.title = "NeurIPS " + year + " · Paper Atlas";
   $("edition").textContent = year + (editions.length > 1 ? " ▾" : "");
   $("edition").disabled = editions.length === 1;
   $("prev").disabled = !archive[year - 1];
   $("nextYear").disabled = !archive[year + 1];
   $("prev").hidden = $("nextYear").hidden = editions.length === 1;
-  $("wsbtn").hidden = $("modes").children[2].hidden = !Object.keys(wc).length;
-  $("modes").children[1].hidden = $("decision").hidden = year < 2020;
+  $("wsbtn").hidden = $("modes").children[WORKSHOPS].hidden =
+    !Object.keys(wc).length;
+  $("modes").children[RECOGNITION].hidden = $("decision").hidden =
+    year < 2020 && !awards[year];
   $("scope").textContent = Object.keys(wc).length
-    ? "Program and selected workshop lists."
+    ? (year === 2026 ? "Program" : "Proceedings") +
+      " and selected workshop lists."
     : "Published proceedings · " + year;
   $("track").innerHTML =
     '<option value="">All tracks</option>' +
@@ -223,23 +226,42 @@ function activate(target) {
       .sort()
       .map((t) => "<option>" + t + "</option>")
       .join("");
-  $("decision").innerHTML =
-    year === 2026
-      ? decisions
-      : '<option value="">All presentations</option>' +
-        rank
-          .filter((r) => P.some((p) => p[5] === r))
-          .map((r) => "<option>" + r + "</option>")
-          .join("");
   P.forEach((p, i) => {
     p.id = i;
-    p.key = [p[0], p[1], p[2], ...p[8], W[p[6]]?.[0] || ""]
+    p.award = paperAward(p);
+    p.format = year === 2026 && p.award ? "Oral" : p[5];
+    p.distinction =
+      p.award ||
+      (year < 2020 && awards[year] && !p[6] ? "No listed award" : p.format);
+    const searchable = plainTitle(p[0]);
+    p.key = [
+      p[0],
+      searchable === p[0] ? "" : searchable,
+      p[1],
+      p[2],
+      ...p[8],
+      W[p[6]]?.[0] || "",
+    ]
       .join(" ")
       .toLowerCase();
   });
+  const options = [new Option("All distinctions", "")];
+  const hasAwards = P.some((p) => p.award);
+  $("awardHint").hidden = !hasAwards;
+  if (hasAwards) options.push(new Option("All paper awards", "awards"));
+  for (const format of ["Oral", "Spotlight", "Poster"]) {
+    if (P.some((p) => p.award && p.format === format))
+      options.push(
+        new Option("All " + format.toLowerCase() + "s", "format:" + format),
+      );
+  }
+  for (const label of rank)
+    if (P.some((p) => p.distinction === label))
+      options.push(new Option(label, label));
+  $("decision").replaceChildren(...options);
   tags = [...new Set(P.flatMap((p) => p[8]))].sort();
   $("tag").innerHTML =
-    '<option value="">All topics · incl. overlaps</option>' +
+    '<option value="">All topics</option>' +
     tags.map((t) => "<option>" + esc(t) + "</option>").join("");
 
   resetAll();
@@ -269,10 +291,10 @@ function historyData() {
       ) +
       " " +
       extra +
-      ". The index excludes rejected and withdrawn papers.</p><h2>Topic map</h2><p>Topic area reflects paper count. Recognition area follows each topic’s oral or spotlight percentage. We infer topics from titles and add program categories where matched. Each record has one primary tile. The topic filter includes secondary tags. Older terminology can lead to missed or imperfect matches. Unclassified means no matching topic was found.</p><h2>Presentation formats</h2><p>" +
+      ". The index excludes rejected and withdrawn papers.</p><h2>Topic map</h2><p>Topic area reflects paper count. We infer topics from titles and add program categories where matched. Each record has one primary tile. The topic filter includes secondary tags. Older terminology can lead to missed or imperfect matches. Unclassified means no matching topic was found.</p><h2>Presentation formats</h2><p>" +
       (year < 2020
         ? "No presentation labels were imported for this year."
-        : "Records are matched by normalized title to the " +
+        : "Presentation labels come from the " +
           link(
             "https://neurips.cc/static/virtual/data/neurips-" +
               year +
@@ -282,9 +304,17 @@ function historyData() {
           ". " +
           (year === 2020 || year === 2022
             ? "Labels reflect scheduled presentations."
-            : "Labels reflect program decisions.") +
-          " Unrated means no matching format. Colors show the oral or spotlight share of known formats. Selection practices vary by year.") +
+            : "We use decisions and scheduled formats, supplemented by Paper Copilot for 2021 dataset papers.") +
+          " Unrated means no matching format. Recognition shows the oral or spotlight share of known formats. Selection practices vary by year.") +
       "</p>" +
+      (awards[year]
+        ? "<p>" +
+          link(awardSource(), "Official paper awards") +
+          (year < 2020
+            ? ". Recognition shows awards and honorable mentions as a share of conference papers."
+            : ". Awards are shown separately from the presentation formats used to calculate recognition rates.") +
+          "</p>"
+        : "") +
       sourceNotes(),
   );
 }
@@ -304,6 +334,50 @@ const $ = (id) => document.getElementById(id),
     '">' +
     esc(label) +
     " ↗</a>";
+function plainTitle(title) {
+  return title.replace(/\$([^$]+)\$|\\\((.+?)\\\)/g, "$1$2");
+}
+
+function titleText(text) {
+  return esc(
+    text
+      .replace(/\\([&_$])/g, "$1")
+      .replace(/\\\\/g, " ")
+      .replace(/\\boldmath/g, "")
+      .replace(/\\iid\b/g, "i.i.d.")
+      .replace(/\{\\L\}/g, "Ł")
+      .replace(/\{?\\"(?:\{o\}|o)\}?/g, "ö")
+      .replace(/\\'e/g, "é"),
+  )
+    .replace(/\\emph\{([^{}]+)\}/g, "<em>$1</em>")
+    .replace(/\\texttt\{([^{}]+)\}/g, "<code>$1</code>")
+    .replace(
+      /\\textsc\{([^{}]+)\}/g,
+      '<span style="font-variant:small-caps">$1</span>',
+    );
+}
+
+function paperTitle(title) {
+  if (!/[\\$]/.test(title)) return esc(title);
+  let html = "",
+    start = 0;
+  const math = /(?<!\\)\$([^$]+)\$|\\\((.+?)\\\)|\\sqrt\{[^{}]+\}/g;
+  for (const match of title.matchAll(math)) {
+    html += titleText(title.slice(start, match.index));
+    try {
+      html += katex.renderToString(match[1] || match[2] || match[0], {
+        trust: false,
+        maxExpand: 500,
+        maxSize: 10,
+      });
+    } catch {
+      html += esc(match[0]);
+    }
+    start = match.index + match[0].length;
+  }
+  return html + titleText(title.slice(start));
+}
+
 const colors = [
     "#74ddb3",
     "#bd9bf3",
@@ -318,34 +392,56 @@ const colors = [
   ],
   areas = [...new Set(Object.values(F))],
   color = (t) => colors[areas.indexOf(F[t])],
-  rank = [
-    "Best paper",
-    "Runner-up",
-    "Oral",
-    "Spotlight",
-    "Poster",
-    "Other",
-    "Unrated",
-  ],
-  rc = [
-    "#ffe26d",
-    "#ffb767",
-    "#fc8f93",
-    "#c39afa",
-    "#7cb2e5",
-    "#afb9c4",
-    "#737f91",
-  ];
-let mode = 0,
+  distinctionColors = {
+    "Best paper": "#ffe26d",
+    "Outstanding paper": "#ffe26d",
+    "Best student paper": "#93ebbb",
+    "Outstanding student paper": "#93ebbb",
+    "Outstanding new directions paper": "#9ddded",
+    "Runner-up": "#ffb767",
+    "Honorable mention": "#ffb767",
+    Oral: "#fc8f93",
+    Spotlight: "#c39afa",
+    Poster: "#7cb2e5",
+    Unrated: "#737f91",
+    "No listed award": "#737f91",
+  },
+  rank = Object.keys(distinctionColors);
+const TOPIC = 0,
+  SCORES = 1,
+  RECOGNITION = 2,
+  WORKSHOPS = 3;
+let mode = TOPIC,
   view = 0,
   area = "",
   zoom = "",
   ws = "",
   source = "",
   rows = [],
-  groups = [],
-  limit = 80;
-const decisions = $("decision").innerHTML;
+  groups = [];
+// Before 2020 we have award lists but no comparable presentation data.
+function recognized(p) {
+  return year < 2020 ? !!p.award : ["Oral", "Spotlight"].includes(p.format);
+}
+function eligible(p) {
+  return year < 2020
+    ? !p[6]
+    : ["Oral", "Spotlight", "Poster"].includes(p.format);
+}
+function recognitionRatio() {
+  return year < 2020
+    ? "paper awards / conference papers"
+    : "oral or spotlight / known formats";
+}
+function distinctionLabel(p) {
+  return year < 2020 && !p.award ? "" : " · " + p.distinction;
+}
+function awardSource() {
+  return (
+    awards[year]?.source ||
+    "https://blog.neurips.cc/2026/12/08/neurips-2026-best-paper-awards/"
+  );
+}
 function bind(id, fn) {
   [...$(id).children].forEach(
     (b, i) =>
@@ -357,29 +453,41 @@ function bind(id, fn) {
 }
 bind("modes", (i) => {
   mode = i;
-  view = i === 3 ? 1 : 0;
-  if (i === 3 && year === 2025 && $("track").value === "Position") scale = 10;
+  view = i === SCORES ? 1 : 0;
+  if (mode === SCORES) selectScale();
 });
 bind("views", (i) => (view = i));
+function trackScales() {
+  const track = $("track").value;
+  if (!track) return scales;
+  return scales.filter((s) =>
+    P.some((p) => p[3] === track && ratings(p, s).length),
+  );
+}
+function selectScale() {
+  const available = trackScales();
+  if (!available.includes(scale)) scale = available[0] || scales[0];
+}
 function clearFilters() {
+  scale = scales[0];
   for (let k of ["q", "tag", "track", "decision"]) $(k).value = "";
   area = zoom = ws = source = "";
 }
 function resetAll() {
   clearFilters();
-  mode = view = 0;
+  mode = TOPIC;
+  view = 0;
   render();
 }
 for (let k of ["q", "track", "decision", "tag"])
   $(k).oninput = () => {
     if (k == "track") {
       ws = source = "";
-      if (mode === 3 && $("track").value === "Workshop") {
-        mode = 2;
+      if (mode === SCORES && $("track").value === "Workshop") {
+        mode = WORKSHOPS;
         view = 0;
       }
-      if (year === 2025 && scale !== 4)
-        scale = $("track").value === "Position" ? 10 : 6;
+      selectScale();
     }
     if (k == "tag") area = "";
     zoom = "";
@@ -412,7 +520,7 @@ function setArea(i) {
   render();
 }
 function setDecision(i) {
-  $("decision").value = rank[i];
+  $("decision").value = $("decision").value === rank[i] ? "" : rank[i];
   zoom = "";
   render();
 }
@@ -424,7 +532,6 @@ function setTrack(w) {
 }
 function render() {
   $("tip").hidden = true;
-  limit = 80;
   for (let [k, i] of [
     ["views", view],
     ["modes", mode],
@@ -436,7 +543,7 @@ function render() {
     tr = $("track").value;
   rows = P.filter(
     (p) =>
-      (mode !== 3 || value(p) !== null) &&
+      (mode !== SCORES || value(p) !== null) &&
       (!source || !p[6]) &&
       (!ws || p[6] == ws) &&
       (!tr || tr == p[3]) &&
@@ -444,31 +551,31 @@ function render() {
       (!area || F[p[8][0]] == area) &&
       (!zoom || p[8][0] == zoom) &&
       (!d ||
-        (d == "awards"
-          ? rank.indexOf(p[5]) < 2
-          : d == "oral"
-            ? rank.indexOf(p[5]) < 3
-            : p[5] == d)) &&
+        d === p.distinction ||
+        (d === "awards" && p.award) ||
+        d === "format:" + p.format) &&
       terms.every((s) => p.key.includes(s)),
   );
-  if (mode === 3) rows.sort((a, b) => value(b) - value(a));
+  if (mode === SCORES) rows.sort((a, b) => value(b) - value(a));
+  if (mode === RECOGNITION && view) {
+    const order = (p) => (p.award ? rank.indexOf(p.award) : rank.length);
+    rows.sort((a, b) => order(a) - order(b));
+  }
   groups = group(rows, (p) => p[8][0]);
   let n = rows.length,
-    w = rows.filter((p) => p[6]).length,
-    h = rows.filter((p) => rank.indexOf(p[5]) < 4).length,
-    eligible = rows.filter((p) => rank.indexOf(p[5]) < 5).length;
+    w = rows.filter((p) => p[6]).length;
   $("count").textContent = fmt(n);
   $("summary").textContent = Object.keys(wc).length
     ? fmt(n - w) + " conference · " + fmt(w) + " workshop"
     : "published records · " + year;
   $("keytitle").textContent = [
     "Research areas",
+    "Rated papers",
     "Distinctions",
     "Source",
-    "Rated papers",
   ][mode];
   let lg =
-    mode == 0 || mode === 3
+    mode == TOPIC || mode === SCORES
       ? group(rows, (p) => F[p[8][0]]).map(([a, r]) => [
           colors[areas.indexOf(a)],
           a,
@@ -476,13 +583,16 @@ function render() {
           "setArea(" + areas.indexOf(a) + ")",
           area == a,
         ])
-      : mode == 1
-        ? rank.map((r, i) => [
-            rc[i],
-            r,
-            rows.filter((p) => p[5] == r).length,
-            "setDecision(" + i + ")",
-          ])
+      : mode == RECOGNITION
+        ? rank
+            .map((r, i) => [
+              distinctionColors[r],
+              r,
+              rows.filter((p) => p.distinction === r).length,
+              "setDecision(" + i + ")",
+              d === r,
+            ])
+            .filter((entry) => entry[2])
         : [
             ["#7fb4f0", "Conference", n - w, "setTrack(0)"],
             ["#f5b366", "Workshop", w, "setTrack(1)"],
@@ -499,11 +609,13 @@ function render() {
     "</div>" +
     lg.map((x) => key(...x)).join("");
   const msg =
-    mode === 1
-      ? "Oral or spotlight share among papers with a known format"
+    mode === RECOGNITION
+      ? year < 2020
+        ? "Share of conference papers with an award or honorable mention"
+        : "Oral or spotlight share among papers with a known format"
       : "Workshop share among all records in each topic · Partial coverage";
   $("info").innerHTML =
-    mode === 3
+    mode === SCORES
       ? scorePanel()
       : mode && !zoom
         ? "<div class=notice><b>" +
@@ -534,7 +646,7 @@ function render() {
         " titles →</button>",
     );
   $("help").textContent =
-    mode === 3
+    mode === SCORES
       ? view
         ? "Highest rated first · Select a paper for reviewer details."
         : zoom
@@ -550,12 +662,11 @@ function render() {
   draw();
 }
 function measure([name, r]) {
-  if (mode === 3) return [name, r, mean(r.map(value)), r.length, r.length];
-  const den =
-    mode === 1 ? r.filter((p) => rank.indexOf(p[5]) < 5).length : r.length;
+  if (mode === SCORES) return [name, r, mean(r.map(value)), r.length, r.length];
+  const den = mode === RECOGNITION ? r.filter(eligible).length : r.length;
   const num =
-    mode === 1
-      ? r.filter((p) => rank.indexOf(p[5]) < 4).length
+    mode === RECOGNITION
+      ? r.filter(recognized).length
       : r.filter((p) => p[6]).length;
   return [name, r, den ? num / den : 0, num, den];
 }
@@ -573,10 +684,8 @@ function rateTable() {
     "<div class=cap>" +
       year +
       " · " +
-      (mode === 1
-        ? "Oral or spotlight / known formats"
-        : "Workshop / all records") +
-      "</div><h2>Topic percentages</h2><p>Counts show the sample behind each rate. A dash means no known format. Select a row to inspect its papers.</p>" +
+      (mode === RECOGNITION ? recognitionRatio() : "Workshop / all records") +
+      "</div><h2>Topic percentages</h2><p>Counts show the sample behind each rate. A dash means the selection has no eligible papers. Select a row to inspect its papers.</p>" +
       rates()
         .map(
           ([t, r, v, k, e], i) =>
@@ -624,6 +733,24 @@ function blend(a, b, t) {
     "rgb(" + a.map((v, i) => Math.round(v + (b[i] - v) * t)).join(",") + ")"
   );
 }
+const shortTitles = {
+  "Retrieval-augmented generation": "RAG",
+  "Language reasoning": "LLM reasoning",
+  "Vision-language-action": "VLA",
+  "Vision-language models": "VLMs",
+  "Differential privacy": "DP",
+  "Mechanistic interpretability": "Mechanistic interp.",
+  "Reinforcement learning": "RL",
+  Recommendation: "Recommenders",
+  "General Machine Learning · general": "General ML",
+  "Deep Learning · general": "Deep learning",
+  "Agent evaluation": "Agent evals",
+  "Multi-agent systems": "Multi-agent",
+  "Representation learning": "Representations",
+  "Chain of thought": "CoT",
+  Interpretability: "Interp.",
+};
+
 function draw() {
   const root = $("chart");
   root.replaceChildren();
@@ -632,7 +759,7 @@ function draw() {
   if (!rows.length) {
     root.innerHTML =
       "<div class=empty>" +
-      (mode === 3
+      (mode === SCORES
         ? "No matched scores for these filters."
         : "No matching papers.") +
       '<br><button class=link onclick="resetAll()">Clear filters</button></div>';
@@ -642,7 +769,7 @@ function draw() {
     more(0);
     return;
   }
-  const [lo, hi] = mode === 3 ? limits() : [0, 0];
+  const [lo, hi] = mode === SCORES ? limits() : [0, 0];
   let box = document.createDocumentFragment(),
     width = root.clientWidth,
     height = root.clientHeight;
@@ -651,28 +778,27 @@ function draw() {
       n = r.length,
       topic = p[8][0],
       c = color(topic),
-      d = rank.indexOf(p[5]),
       f = r.filter((a) => a[6]).length,
-      k = r.filter((a) => rank.indexOf(a[5]) < 4).length,
-      e = r.filter((a) => rank.indexOf(a[5]) < 5).length;
+      k = r.filter(recognized).length,
+      e = r.filter(eligible).length;
     let sub = fmt(n),
       detail = fmt(n) + " papers · " + pct(n, rows.length) + " of selection";
-    if (mode == 1) {
+    if (mode === RECOGNITION) {
       c = zoom
-        ? rc[d]
+        ? distinctionColors[p.distinction]
         : e
           ? blend([98, 151, 207], [255, 216, 99], Math.min(1, (5 * k) / e))
           : "#8994a4";
       sub = e ? pct(k, e) : "—";
-      detail += "<br>" + k + " oral or spotlight / " + e + " known formats";
+      detail += "<br>" + k + " / " + e + " " + recognitionRatio();
     }
-    if (mode == 2) {
+    if (mode === WORKSHOPS) {
       c = blend([127, 180, 240], [245, 179, 102], f / n);
       sub = pct(f, n);
       detail += "<br>" + f + " workshop records";
     }
 
-    if (mode === 3) {
+    if (mode === SCORES) {
       const v = mean(r.map(value));
       sub = v.toFixed(2);
       const z = hi === lo ? 0.5 : (v - lo) / (hi - lo);
@@ -682,50 +808,25 @@ function draw() {
           : blend([108, 231, 178], [255, 205, 114], 2 * z - 1);
       detail = fmt(n) + " rated papers · " + scaleName(scale);
     }
-    let el = document.createElement("button"),
-      gap = w < 22 || h < 22 ? 1 : 3;
+    const el = document.createElement("button");
+    const edge = Math.min(w, h);
+    const gap = Math.min(edge / 3, edge < 22 ? 1 : edge < 60 ? 3 : 5);
     el.className = "tile";
-    el.style.cssText =
-      "left:" +
-      x +
-      "px;top:" +
-      y +
-      "px;width:" +
-      w +
-      "px;height:" +
-      h +
-      "px;box-shadow:inset 0 0 0 " +
-      gap / 2 +
-      "px #101216;background:" +
-      c +
-      ";padding:0 " +
-      (w < 25 ? 0 : 4) +
-      "px";
+    Object.assign(el.style, {
+      left: x + gap / 2 + "px",
+      top: y + gap / 2 + "px",
+      width: w - gap + "px",
+      height: h - gap + "px",
+      backgroundColor: c,
+      paddingInline: w < 25 ? "0" : "3px",
+    });
     el.dataset.topic = title;
     el.setAttribute(
       "aria-label",
-      title + " " + (zoom && mode !== 3 ? p[5] : sub),
+      plainTitle(title) + " " + (zoom && mode !== SCORES ? p.distinction : sub),
     );
-    let fullTitle = title;
-    let short = {
-      "Retrieval-augmented generation": "RAG",
-      "Language reasoning": "LLM reasoning",
-      "Vision-language-action": "VLA",
-      "Vision-language models": "VLMs",
-      "Differential privacy": "DP",
-      "Mechanistic interpretability": "Mechanistic interp.",
-      "Reinforcement learning": "RL",
-      Quantization: "Quantization",
-      Recommendation: "Recommenders",
-      "General Machine Learning · general": "General ML",
-      "Deep Learning · general": "Deep learning",
-      "Agent evaluation": "Agent evals",
-      "Multi-agent systems": "Multi-agent",
-      "Representation learning": "Representations",
-      "Chain of thought": "CoT",
-      Interpretability: "Interp.",
-    };
-    if (!zoom && short[title] && w < 120) title = short[title];
+    const fullTitle = title;
+    if (!zoom && shortTitles[title] && w < 120) title = shortTitles[title];
     let size = Math.min(
       22,
       Math.floor(Math.sqrt((w * h) / (title.length * 0.76 + 12))),
@@ -738,24 +839,26 @@ function draw() {
       el.style.fontSize = Math.max(10, size) + "px";
       el.innerHTML =
         "<b>" +
-        esc(title) +
+        paperTitle(title) +
         "</b>" +
-        (zoom && mode !== 3 ? "" : "<span>" + sub + "</span>");
+        (zoom && mode !== SCORES ? "" : "<span>" + sub + "</span>");
     } else if (w > 36 && h > 21) {
       el.style.fontSize = "11px";
-      el.textContent = zoom && mode !== 3 ? "#" + (rows.indexOf(p) + 1) : sub;
+      el.textContent =
+        zoom && mode !== SCORES ? "#" + (rows.indexOf(p) + 1) : sub;
     }
     let tip = $("tip");
+    let tipTitle;
     el.onpointermove = (ev) => {
       if (ev.pointerType == "touch") return;
       tip.innerHTML =
         "<small>" +
         esc(F[topic]) +
         "</small><b>" +
-        esc(fullTitle) +
-        (mode && (!zoom || mode === 3) ? " · " + sub : "") +
+        (tipTitle ??= paperTitle(fullTitle)) +
+        (mode && (!zoom || mode === SCORES) ? " · " + sub : "") +
         "</b><br>" +
-        (zoom ? esc(p[3] + " · " + p[5]) : detail) +
+        (zoom ? esc(p[3] + distinctionLabel(p)) : detail) +
         "<small>" +
         (zoom ? "Open record" : "Explore topic →") +
         "</small>";
@@ -778,7 +881,7 @@ function draw() {
   }
   if (zoom)
     split(
-      rows.map((p) => [p[0], [p], mode === 3 ? value(p) : 1]),
+      rows.map((p) => [p[0], [p], mode === SCORES ? value(p) : 1]),
       0,
       0,
       width,
@@ -842,9 +945,9 @@ function more(start) {
           esc(p[8][0]) +
           " · " +
           p[3] +
-          (year >= 2020 ? " · " + p[5] : "") +
+          distinctionLabel(p) +
           "</small><b>" +
-          esc(p[0]) +
+          paperTitle(p[0]) +
           "</b><small>" +
           esc(p[1] || W[p[6]]?.[0] || "") +
           "</small></button>",
@@ -887,9 +990,9 @@ function paper(i) {
       year +
       " · " +
       p[3] +
-      (year >= 2020 ? " · " + p[5] : "") +
+      distinctionLabel(p) +
       "</div><h2>" +
-      esc(p[0]) +
+      paperTitle(p[0]) +
       "</h2><p>" +
       esc(p[1] || "Author list unavailable in this index") +
       "</p>" +
@@ -899,6 +1002,11 @@ function paper(i) {
       "</p>" +
       (p[2]
         ? "<p>Program category · " + esc(p[2].replace("->", " / ")) + "</p>"
+        : "") +
+      (p.award
+        ? "<p>" +
+          link(awardSource(), "NeurIPS " + year + " · " + p.award) +
+          "</p>"
         : "") +
       "<p>Program decision · " +
       esc(p[7] || "Unavailable") +
@@ -938,7 +1046,7 @@ function toggleOverlap() {
 }
 function workshop(n) {
   clearFilters();
-  mode = 0;
+  mode = TOPIC;
   view = 0;
   ws = n;
   $("track").value = "Workshop";
@@ -976,9 +1084,9 @@ function about() {
   show(
     "<h2>About the data</h2>" +
       sourceNotes() +
-      '<p>December 22, 2026 snapshot. The <a href="https://neurips.cc/static/virtual/data/neurips-2026-orals-posters.json" target="_blank">NeurIPS program</a> includes 9,273 entries. Removing 36 Bridging the Future program items and merging repeated OpenReview links leaves 9,105 records. The atlas adds ' +
-      fmt(P.length - 9105) +
-      ' records from selected public workshop lists. Separate submissions with the same title can appear more than once. Workshop author lists are incomplete. Rejected and withdrawn submissions are outside this index.</p><button class=link onclick="directory()">See workshop coverage →</button><hr><h2>How to read the map</h2><p>Topic area follows paper count. Recognition and Workshops use each topic’s percentage as its weight, so a small sample can produce a large tile. Use All percentages to check denominators, zero rates and missing data. We match title patterns and add the program category or workshop theme where available. A workshop theme is a context tag and may be broader than the paper itself. Specific matches generally take priority over broad ones. The first tag sets placement. This heuristic can miss or misclassify papers. Use the topic filter to include secondary matches.</p><h2>Recognition</h2><p>NeurIPS reviewers consider significance, originality and quality.  Oral and spotlight shares are program selections, not impact scores. <a href="https://neurips.cc/Conferences/2026/ReviewerGuidelines" target="_blank">Review criteria ↗</a> All nine <a href="https://blog.neurips.cc/2026/12/08/neurips-2026-best-paper-awards/" target="_blank">award and runner-up papers</a> were orals. Other means no specific format in the decision. Unrated means no comparable workshop decision was imported.</p><hr>Treemap inspired by ' +
+      '<p>December 22, 2026 snapshot. The <a href="https://neurips.cc/static/virtual/data/neurips-2026-orals-posters.json" target="_blank">NeurIPS program</a> includes 9,273 entries. Removing 36 Bridging the Future items and merging repeated presentations leaves 9,104 conference records. The atlas adds ' +
+      fmt(P.filter((p) => p[6]).length) +
+      ' records from selected public workshop lists. Separate submissions with the same title can appear more than once. Workshop author lists are incomplete. Rejected and withdrawn submissions are outside this index.</p><button class=link onclick="directory()">See workshop coverage →</button><hr><h2>How to read the map</h2><p>Topic area follows paper count. Recognition and Workshops use each topic’s percentage as its weight, so a small sample can produce a large tile. Use All percentages to check denominators, zero rates and missing data. We match title patterns and add the program category or workshop theme where available. A workshop theme is a context tag and may be broader than the paper itself. Specific matches generally take priority over broad ones. The first tag sets placement. This heuristic can miss or misclassify papers. Use the topic filter to include secondary matches.</p><h2>Recognition</h2><p>NeurIPS reviewers consider significance, originality and quality.  Oral and spotlight shares are program selections, not impact scores. <a href="https://neurips.cc/Conferences/2026/ReviewerGuidelines" target="_blank">Review criteria ↗</a> All nine <a href="https://blog.neurips.cc/2026/12/08/neurips-2026-best-paper-awards/" target="_blank">award and runner-up papers</a> were orals. When a decision omits the presentation format, we use the scheduled event. Unrated means the presentation format is unavailable.</p><hr>Treemap inspired by ' +
       link("https://karpathy.ai/jobs/", "Karpathy’s US Job Market Visualizer"),
   );
 }
@@ -990,20 +1098,23 @@ function downloadCSV() {
       .replaceAll('"', '""') +
     '"';
   let csv = [
-    "Title,Authors,Program category,Track,Source,Recognition,Workshop,Decision,Topics,Year,Review scale maximum,Individual ratings,Mean rating,Significance ratings,Mean significance,Review link",
+    "Title,Authors,Program category,Track,Source,Recognition,Workshop,Decision,Topics,Year,Review scale maximum,Individual ratings,Mean rating,Significance ratings,Mean significance,Review link,Presentation format,Paper award",
     ...rows.map((p) =>
       [
-        ...p.slice(0, 6),
+        ...p.slice(0, 5),
+        p.distinction,
         W[p[6]]?.[0] || "",
         p[7],
         p[8].join(" | "),
         year,
         p[9]?.[1] || "",
         p[9]?.[2].join(" | ") || "",
-        p[9] ? mean(p[9][2]) : "",
+        p[9]?.[2].length ? mean(p[9][2]) : "",
         p[9]?.[3].join(" | ") || "",
         p[9]?.[3].length ? mean(p[9][3]) : "",
         p[9] ? "https://openreview.net/forum?id=" + p[9][0] : "",
+        year >= 2020 && eligible(p) ? p.format : "",
+        p.award,
       ]
         .map(quote)
         .join(","),
@@ -1020,5 +1131,5 @@ function downloadCSV() {
 window.addEventListener("hashchange", loadYear);
 loadYear();
 new ResizeObserver(() => {
-  if (year && !document.querySelector("main").inert) draw();
+  if (year && !view && !document.querySelector("main").inert) draw();
 }).observe($("chart"));

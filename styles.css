@@ -245,7 +245,7 @@ button.active {
 .tile b {
   font-weight: 630;
 }
-.tile span {
+.tile > span {
   font-size: 0.84em;
   margin-top: 4px;
   opacity: 0.8;
@@ -459,10 +459,16 @@ dialog p {
   }
   #filters {
     display: flex;
+    flex-wrap: wrap;
     gap: 6px;
   }
   aside select {
+    flex: 1 1 90px;
     min-width: 0;
+    padding-inline: 6px;
+  }
+  #decision {
+    flex-basis: 145px;
   }
   #legend {
     display: flex;
@@ -612,5 +618,57 @@ dialog p {
   }
   .years small {
     font-size: 11px;
+  }
+}
+
+.katex {
+  font-size: 1.05em;
+  letter-spacing: normal;
+}
+
+.guide {
+  margin-bottom: 14px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: #bdc5d0;
+}
+.guide summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--mint);
+}
+.guide p {
+  max-width: 112ch;
+  margin: 4px 0 0;
+}
+.guide b {
+  color: #f4f4f1;
+}
+@media (max-width: 760px) {
+  .guide {
+    font-size: 13px;
+  }
+}
+
+.score {
+  float: right;
+  color: var(--mint);
+}
+
+@media (min-width: 761px) {
+  main:has(.chart:not(.list)) {
+    height: auto;
+    min-height: calc(100dvh - 68px);
+  }
+  .chart:not(.list) {
+    min-height: 79svh;
+  }
+}
+@media (max-width: 760px) {
+  section:has(.chart:not(.list)) {
+    height: auto;
+  }
+  .chart:not(.list) {
+    min-height: 68svh;
   }
 }
