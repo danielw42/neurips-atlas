@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>NeurIPS 2026 · Paper Atlas</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header>
+      <svg width="30" height="30" viewBox="0 0 30 30">
+        <rect width="16" height="18" rx="2" fill="#77dfb4" />
+        <rect x="18" width="12" height="10" rx="2" fill="#c2a1fa" />
+        <rect y="20" width="16" height="10" rx="2" fill="#f4b068" />
+        <rect x="18" y="12" width="12" height="18" rx="2" fill="#7eb4f7" /></svg
+      ><strong>NeurIPS <span> / Paper Atlas</span></strong>
+      <div class="yearnav">
+        <button id="prev" aria-label="Previous year" onclick="go(year-1)">
+          ‹</button
+        ><button id="edition" onclick="choose()"></button
+        ><button id="nextYear" aria-label="Next year" onclick="go(year+1)">
+          ›
+        </button>
+      </div>
+      <div class="push search">
+        <svg
+          width="17"
+          height="17"
+          viewBox="0 0 20 20"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+        >
+          <circle cx="8" cy="8" r="6" />
+          <path d="M13 13L19 19" /></svg
+        ><input
+          type="search"
+          id="q"
+          placeholder="Search papers, authors, topics…"
+          aria-label="Search papers authors and topics"
+        />
+      </div>
+      <button id="wsbtn" onclick="directory()">Workshops</button
+      ><button onclick="about()">About the data ↗</button>
+    </header>
+    <main>
+      <aside>
+        <div class="cap">Paper records</div>
+        <h1 id="count"></h1>
+        <span id="summary" class="dim"></span>
+        <hr />
+        <div class="row desktop">
+          <span class="cap">Filters</span
+          ><button class="link push" onclick="resetAll()">Reset all</button>
+        </div>
+        <div id="filters">
+          <select id="track" aria-label="Track">
+            <option value="">All tracks</option>
+            <option>Main</option>
+            <option>Datasets</option>
+            <option>Position</option>
+            <option>Journal</option>
+            <option>Reproducibility</option>
+            <option>Workshop</option>
+          </select>
+          <select id="decision" aria-label="Recognition">
+            <option value="">All distinctions</option>
+            <option value="awards">Awards & runners-up</option>
+            <option value="oral">All orals</option>
+            <option>Best paper</option>
+            <option>Runner-up</option>
+            <option>Oral</option>
+            <option>Spotlight</option>
+            <option>Poster</option>
+            <option>Other</option>
+            <option>Unrated</option>
+          </select>
+          <select id="tag" aria-label="Filter by any topic"></select>
+        </div>
+        <hr />
+        <div class="row desktop">
+          <span class="cap" id="keytitle">Research areas</span
+          ><span class="push cap">Papers</span>
+        </div>
+        <div id="legend"></div>
+        <hr />
+        <div class="sub">
+          <button class="outline" onclick="downloadCSV()">Export CSV ↓</button
+          ><button class="link" onclick="resetAll()">Reset view</button>
+        </div>
+        <p class="dim desktop">
+          <span id="scope">Public program and selected workshop lists.</span>
+          <button class="link" onclick="about()">Coverage & method ↗</button>
+        </p>
+      </aside>
+      <section>
+        <div class="toolbar">
+          <span class="cap">Map by</span>
+          <nav id="modes">
+            <button>Topic</button><button>Recognition</button
+            ><button>Workshops</button><button>Scores</button>
+          </nav>
+          <nav id="views" class="push">
+            <button>▦ Map</button><button>☰ List</button>
+          </nav>
+        </div>
+        <div id="info"></div>
+        <div id="crumb"></div>
+        <div class="chart" id="chart"></div>
+        <div class="foot">
+          <span id="help"></span
+          ><button class="link" id="overlap" onclick="toggleOverlap()">
+            Explore overlaps ↗
+          </button>
+        </div>
+      </section>
+    </main>
+    <div class="tip" id="tip" hidden></div>
+    <dialog id="modal">
+      <button class="close" aria-label="Close" onclick="modal.close()">
+        ×
+      </button>
+      <div id="bodytext"></div>
+    </dialog>
+    <script src="data/index.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>
